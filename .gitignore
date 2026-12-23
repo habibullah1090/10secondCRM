@@ -10,3 +10,5 @@ backups/
 *.csv
 work-*.json
 demo-*.json
+
+dist-cloud/

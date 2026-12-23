@@ -6,7 +6,7 @@ const text={
  Reports:'Compare margins by order date. Check the stock loss on a returned order before judging ads.',
  Orders:'Enter a Quick sale. Save a draft for a chat enquiry, then select Pending to reserve stock. Only enter an advance after money arrives.',
  Flow:'Choose Needs attention to find holds. Open an order, fix the address and clear its hold.',
- Courier:'Print the queue for packing. Set Packed and then Shipped after handover. Local mode never submits bookings.',
+ Courier:'Print the queue for packing. Set Packed and then Shipped after handover. This edition never submits bookings.',
  Templates:'Edit confirmation text. Use {name} for the recipient, then preview on an order.',
  Customers:'Keep addresses and consent. Find a buyer by phone and select an alternate address during checkout.',
  Leads:'Schedule sales follow-up. Set a due date, then convert a qualified lead to a customer.',
@@ -33,7 +33,7 @@ const text={
 }
 export function Help({go,titles}){
  const [query,set]=useState('')
- return <section className="card guide"><h2>Local owner handbook</h2><p>All screens are for the owner of this computer. Demo records are fictional. Use My records for your business.</p>
+ return <section className="card guide"><h2>Owner handbook</h2><p>All screens are for the workspace owner. Demo records are fictional. Use My records for your business.</p>
  <input aria-label="Search help" placeholder="Search help" value={query} onChange={e=>set(e.target.value)}/>
  {Object.entries(text).filter(([k,v])=>(k+' '+(titles[k]||'')+' '+v).toLowerCase().includes(query.toLowerCase())).map(([k,v])=><div className="chapter" key={k}><button className="link" onClick={()=>go(k)}>{titles[k]||k} →</button><p>{v}</p></div>)}</section>
 }

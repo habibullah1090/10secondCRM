@@ -8,7 +8,7 @@
   "d1_databases": [{
     "binding": "DB",
     "database_name": "10secondcrm-db",
-    "database_id": "00000000-0000-4000-8000-000000000000",
+    "database_id": "43cf7652-5cae-4530-bc7d-dbf4a9277d5b",
     "migrations_dir": "drizzle"
   }]
 }

@@ -1,0 +1,12 @@
+node_modules/
+data/
+*.sqlite*
+*.db*
+*.log
+.env*
+.dev.vars*
+.wrangler/
+backups/
+*.csv
+work-*.json
+demo-*.json

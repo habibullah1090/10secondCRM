@@ -7,7 +7,7 @@
     "start": "node local.mjs",
     "build": "vite build",
     "test": "node test.mjs && node test-v4.mjs && node test-local.mjs",
-    "build:cloudflare": "node check-d1.mjs && vite build --mode cloudflare --outDir dist-cloud",
+    "build:cloudflare": "node check-d1.mjs && vite build --mode cloudflare --outDir dist-cloud && node embed-frontend.mjs",
     "test:cloudflare": "node test-cloudflare.mjs"
   },
   "dependencies": {

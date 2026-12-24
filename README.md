@@ -2,7 +2,90 @@
 
 Download the private repository to Windows, test it locally and deploy the owner-only CRM to Cloudflare Workers.
 
-**Already deployed?** Follow steps 1–4, skip the first-install section and check sign-in. Downloading the code to a new PC does not require a new database or a new owner secret.
+## Update the existing Worker in one PowerShell block
+
+Use this for [10secondcrm.10seckitchen.workers.dev](https://10secondcrm.10seckitchen.workers.dev/) once D1 and Cloudflare Access are set up. For a first installation, start at step 1 below.
+
+Install [Git for Windows](https://git-scm.com/download/win) and [Node.js 24](https://nodejs.org/en/download). Close the local CRM to free port 8787. Choose a quiet time and pause edits until you finish. **D1 can briefly stop serving requests during the SQL export.** Keep the backup private because it contains business and customer data.
+
+Open PowerShell, paste the entire block and follow the prompts. Sign in to GitHub if asked. Check the Cloudflare account and confirm **Workers & Pages → 10secondcrm → Access → All traffic** allows only the owner before typing `DEPLOY`. Approve Wrangler's export prompt to continue.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    function Invoke-CrmStep {
+        param([string]$Program)
+        & $Program @args
+        if ($LASTEXITCODE -ne 0) { throw "$Program failed (exit $LASTEXITCODE). Stopping." }
+    }
+
+    $repo = 'https://github.com/habibullah1090/10secondCRM.git'
+    $id = '43cf7652-5cae-4530-bc7d-dbf4a9277d5b'
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    $source = Join-Path $env:TEMP "10secondCRM-$stamp"
+    $backups = Join-Path $HOME '10secondCRM-Backups'
+    $sql = Join-Path $backups "10secondcrm-db-$stamp.sql"
+
+    if ((Invoke-CrmStep node --version) -notmatch '^v24\.') { throw 'Install Node.js 24 first.' }
+    Invoke-CrmStep git clone --depth 1 --branch main --single-branch $repo $source
+    Push-Location -LiteralPath $source
+    try {
+        Invoke-CrmStep git log -1 --oneline
+        $cfg = Get-Content -Raw .\wrangler.jsonc | ConvertFrom-Json
+        $db = $cfg.d1_databases[0]
+        if ($cfg.name -ne '10secondcrm' -or $cfg.main -ne 'cloudflare.mjs' -or
+            $cfg.d1_databases.Count -ne 1 -or $db.binding -ne 'DB' -or
+            $db.database_name -ne '10secondcrm-db' -or $db.database_id -ne $id -or
+            $cfg.routes -or $cfg.route -or $cfg.preview_urls -ne $false) {
+            throw 'Unexpected Worker or database configuration. Review wrangler.jsonc.'
+        }
+
+        Invoke-CrmStep npm.cmd ci
+        Invoke-CrmStep npm.cmd test
+        Invoke-CrmStep npm.cmd run build:cloudflare
+        Invoke-CrmStep npm.cmd run test:cloudflare
+
+        $wrangler = Join-Path $source 'node_modules\.bin\wrangler.cmd'
+        & $wrangler whoami --json | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Invoke-CrmStep $wrangler login
+        }
+        Invoke-CrmStep $wrangler whoami
+        $info = (Invoke-CrmStep $wrangler d1 info DB --json | Out-String) | ConvertFrom-Json
+        if ($info.uuid -ne $id -or $info.name -ne '10secondcrm-db') {
+            throw 'Remote D1 does not match the existing CRM database.'
+        }
+        $secrets = (Invoke-CrmStep $wrangler secret list --format json | Out-String) | ConvertFrom-Json
+        if ($secrets.name -notcontains 'KITCHEN_OWNER') { throw 'Owner secret missing. Check the Worker.' }
+        Write-Host "Target: 10secondcrm / $($info.name) / $id"
+        if ((Read-Host 'Correct account and owner-only Access on all traffic? Type DEPLOY to back up and publish') -cne 'DEPLOY') {
+            throw 'Cancelled before backup and deployment.'
+        }
+
+        New-Item -ItemType Directory -Path $backups -Force | Out-Null
+        if (Test-Path -LiteralPath $sql) { throw 'Backup file already exists.' }
+        Invoke-CrmStep $wrangler d1 export DB --remote --output $sql
+        if (!(Test-Path -LiteralPath $sql -PathType Leaf) -or (Get-Item -LiteralPath $sql).Length -eq 0) {
+            throw 'Missing or empty D1 backup. Deployment stopped.'
+        }
+        Write-Host "Private SQL backup: $sql"
+        $status = Invoke-CrmStep $wrangler d1 migrations list DB --remote | Out-String
+        Write-Host $status
+        if ($status -notmatch 'No migrations to apply!') {
+            throw 'Cannot confirm the schema is current. Review migrations before deploying.'
+        }
+
+        Invoke-CrmStep $wrangler deploy --keep-vars
+        Write-Host 'Check owner sign-in and existing records at https://10secondcrm.10seckitchen.workers.dev/'
+    } finally {
+        Pop-Location
+    }
+}
+```
+
+The block downloads a fresh copy of `main` under Windows Temp. It leaves your working folder and local SQLite database alone. It saves a timestamped SQL export in `$HOME\10secondCRM-Backups`, checks that the file is nonempty and deploys without applying migrations, importing records or resetting secrets. A file size check does not verify that a restore will succeed.
+
+If Wrangler reports that you are signed out, run `npx.cmd wrangler@4.92.0 login` and repeat the block. If the migration check stops, review the pending changes before proceeding. After a successful deployment, skip to **Verify access and data** below.
 
 ## 1. Download the code
 

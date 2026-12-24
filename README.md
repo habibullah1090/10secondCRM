@@ -4,6 +4,80 @@ Download the private repository to Windows, test it locally and deploy the owner
 
 **New to Cloudflare?** [Start here with a new account](#first-install-on-a-new-cloudflare-account). Skip the existing Worker commands below.
 
+**Already using the original Worker?** [Connect GitHub for automatic deployments](#automatically-deploy-main-from-github) or use the manual PowerShell option below.
+
+## Automatically deploy main from GitHub
+
+**For the existing 10Sec Kitchen Worker.** Set this up once in your browser. Afterward, a push or merged pull request to `main` starts a Cloudflare build. A successful build deploys to [your current CRM address](https://10secondcrm.10seckitchen.workers.dev/). Your PC can be off. You can skip the manual PowerShell updater for routine releases.
+
+GitHub holds the code. Your business records live in a separate Cloudflare D1 database. The settings below reuse that database and run tests on temporary data. They do not automatically back up D1 or apply database changes. Future application code can still change records, so restrict who can push or merge to `main` and review changes before merging.
+
+### 1. Back up and check the existing CRM
+
+1. Sign in to the CRM as owner. Select **My records → Workspace → Backup & history → Download JSON backup**. Save it privately outside GitHub. Note a few existing order numbers and stock quantities so you can check them later. This backup covers that workspace. Keep a separate full D1 backup for database changes.
+2. Sign in to the [Cloudflare dashboard](https://dash.cloudflare.com/) and choose the account that owns the CRM. Open **Workers & Pages → 10secondcrm**. Record the current active version under **Deployments** in case you need to roll back.
+3. Open **Bindings** and confirm `DB` points to `10secondcrm-db`. Open **D1 SQL Database → 10secondcrm-db** and compare its database ID with [wrangler.jsonc on main](https://github.com/habibullah1090/10secondCRM/blob/main/wrangler.jsonc). Both must read `43cf7652-5cae-4530-bc7d-dbf4a9277d5b`. If anything differs, stop. This guide targets the original account.
+4. On the Worker, check **Access → All traffic** protects the CRM and only the owner email is allowed. Under **Settings → Variables and Secrets**, check the runtime secret `KITCHEN_OWNER` exists. Leave its value unchanged.
+5. Confirm the existing database is up to date. In **D1 SQL Database → 10secondcrm-db → Console**, paste this read-only query and select **Execute** or **Run**.
+
+```sql
+SELECT name FROM d1_migrations ORDER BY name;
+```
+
+Expect `0000_books.sql`, `0001_history.sql` and `0002_operations.sql`. If the table is missing or the list differs, pause and review the database history. Keep the existing tables and records intact.
+
+### 2. Connect the existing Worker to the private repository
+
+1. Open [GitHub main](https://github.com/habibullah1090/10secondCRM/tree/main) in another tab. Sign in and confirm you can see the private repository.
+2. Return to **Cloudflare → Workers & Pages → 10secondcrm → Settings → Builds**. Some dashboards label this **Build**. Use the existing Worker. Skip **Create application** and **Pages**.
+3. Select **Connect** and choose **GitHub**. If the correct repository is already connected, go directly to step 3 below to check its settings.
+4. On GitHub, choose **habibullah1090**. If prompted to install or configure the Cloudflare GitHub app, choose **Only select repositories**, select **10secondCRM**, then **Install & Authorize** or **Save**. Keep the repository private.
+5. Back in Cloudflare, choose **habibullah1090/10secondCRM**. If it is missing, check **GitHub → Settings → Applications → Installed GitHub Apps → Cloudflare → Configure** and grant access to this repository. Refresh the Cloudflare tab.
+
+### 3. Enter the build settings
+
+Treat the final **Connect** or **Save and deploy** button as a possible live deployment. Check the fields first. If branch controls appear only after connecting, set them immediately afterward under **Settings → Build → Branch control**.
+
+| Field | Enter or select |
+| --- | --- |
+| Worker | `10secondcrm` |
+| Production branch | `main` |
+| Automatic production builds | Enabled |
+| Preview builds / non-production branches | Disabled |
+| Root directory | Leave at the repository root, usually blank or `/` |
+| Build watch paths | Keep the default covering all files, with no exclusions |
+| Dependency installation | Keep automatic installation enabled |
+| Build command | Copy the entire single line below |
+| Deploy command | `npx wrangler deploy --keep-vars` |
+| Build API token | Use Cloudflare's automatically generated token |
+| Build variables | Set `NODE_VERSION` to `24` under **Build variables and secrets** |
+
+**Build command** — Paste this into Cloudflare's build field. It runs on Cloudflare's Linux build machine.
+
+```sh
+sha256sum wrangler.jsonc drizzle/*.sql | sha256sum | grep -q '^126841d1b9c26c3b8fd568ab68a4ad53a0cb708d586bc7b623ceaa0afcc396a5 ' && npm test && npm run build:cloudflare && npm run test:cloudflare
+```
+
+The long value checks the exact contents and filenames of the current Worker configuration and SQL migrations. If they change, the build stops before the tests. Otherwise, Cloudflare runs the CRM tests, builds the embedded frontend and tests the Worker with a temporary database. Only a successful build proceeds to the deploy command.
+
+Leave `KITCHEN_OWNER` in the Worker's runtime secrets. Keep credentials out of the build command and GitHub. Leave Static Assets and preview URLs disabled. Do not add database creation, migration, reset or import commands to this automatic deployment.
+
+### 4. Save and verify the first deployment
+
+1. Save the connection. Open the Worker's **Builds** or **Deployments** page. If a build starts, open its log and wait for success.
+2. To test the GitHub trigger, open [README.md on GitHub](https://github.com/habibullah1090/10secondCRM/blob/main/README.md), click the pencil, make a small wording improvement and choose **Commit changes**. Use an ordinary message such as `Clarify setup instructions`. Commit to `main` if permitted, or create a pull request and merge it after review. This test triggers a live release.
+3. In Cloudflare, compare the build's short commit ID with the latest commit on GitHub. Confirm the new version is the **Active Deployment**. A build log alone does not confirm that traffic switched.
+4. Open the existing CRM URL in a private window. Confirm a signed-out visitor cannot see records. Sign in as owner, open **My records** and compare the orders and stock from step 1. Make a test edit in **Demo** and refresh.
+
+### 5. If something goes wrong
+
+- **No build starts** — Check the connected repository, `main` branch, GitHub app permissions and watch paths. Check for a build-skip instruction in the commit message.
+- **Build stops before npm tests** — Check the log and review changes to `wrangler.jsonc` and `drizzle/*.sql`. Even formatting changes affect the check. For intentional schema changes, back up D1, test the migration on a separate copy and arrange a reviewed release. After verifying the correct database and schema, a maintainer can calculate the new value from a clean Linux checkout with `sha256sum wrangler.jsonc drizzle/*.sql | sha256sum`. Update the build field only after review.
+- **Records look missing** — Pause edits. Check **My records** versus **Demo**, the account, URL and D1 binding before restoring anything. A restore can overwrite current data.
+- **A release breaks the CRM** — Under **Settings → Builds**, disconnect the repository to stop future automatic releases. Check for running builds. Under **Deployments**, select the previous compatible version and choose **Rollback** if available. A Worker rollback changes code only. It does not undo D1 writes. Fix or revert the faulty commit on GitHub before reconnecting.
+
+[Connect an existing Worker](https://developers.cloudflare.com/workers/ci-cd/builds/#connect-an-existing-worker) · [Build settings](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) · [Branch controls](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)
+
 ## Update the existing Worker in one PowerShell block
 
 Use this for [10secondcrm.10seckitchen.workers.dev](https://10secondcrm.10seckitchen.workers.dev/) once D1 and Cloudflare Access are set up. For a first installation, use the new account guide linked above.
